@@ -1,7 +1,7 @@
 # Camila en llamada de Discord
 
 Esto es solo el oído y la boca de Camila en el canal de voz. La Camila de
-verdad (memoria, modos, voz Kokoro) sigue en la compu de Mole; este host
+verdad (memoria, modos, voz Piper mexicana) sigue en la compu de Mole; este host
 gratis entra a la llamada, escucha y reproduce lo que ella responde.
 
 ## Montarlo gratis en FadeHost (sin tarjeta, sin renovar)
@@ -35,16 +35,13 @@ Camila voz host listo como Camila#9816.
 Camila voz host: relay conectado con Camila.
 ```
 
-9. En Discord métete al canal de voz **General** y en **#general**
-   escribe:
-
-```text
-Camila entra a la llamada
-```
-
-O usa el comando `/camila entrar`. Camila entra, saluda con su voz de
-WhatsApp y te escucha. Para que salga: `/camila salir` o dile en la
-llamada «Camila, salte de la llamada».
+9. En Discord solo métete al canal de voz **General**. Si eres Angel o
+   Brandon, Camila entra sola y saluda hablando, sin comando y sin frase
+   exacta. También entiende invitaciones naturales como «Cami ven»,
+   «vente conmigo», «estoy en llamada» o «pásate para acá»; si todavía no
+   estás en voz, queda invitada y entra en cuanto entres tú. Para que
+   salga dile natural «Cami, salte» o «cuelga»; si le dices «no entres»,
+   no vuelve sola hasta que salgas de voz y entres otra vez.
 
 ## Plan B: Wispbyte (512 MB, sin tarjeta)
 
