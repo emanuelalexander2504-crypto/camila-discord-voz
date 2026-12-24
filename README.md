@@ -61,3 +61,12 @@ Ojo: hay que entrar a su panel una vez cada 14 días o apagan el servidor
   en el host y en la caja segura de Mole (`Bot ` + token ahí).
 - El relay entre el host y Camila va firmado con `CAMILA_RELAY_SECRET`:
   sin ese secreto nadie puede hacerse pasar por el host ni por Angel.
+
+## Actualizacion 2026-12-24 noche: chat + multiusuario + latencia
+- El host tambien reenvia el chat (servidor y DM) por el relay firmado:
+  Camila responde al instante por gateway, sin polling REST ni depender
+  del token del conector seguro. Identidad Angel/Brandon solo por ID.
+- Llamada con varios: escucha y responde a cada quien; que hable otro
+  ya no cancela la respuesta de los demas. Entra sola con cualquiera
+  que entre a voz (salvo dormida o si le dijeron que saliera).
+- Silencio para cerrar turno: 550 ms.

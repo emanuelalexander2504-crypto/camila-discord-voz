@@ -12,7 +12,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { pathToFileURL } from 'node:url';
-import { Client, GatewayIntentBits, Partials, ActivityType } from 'discord.js';
+import { Client, GatewayIntentBits, Partials, ActivityType, AttachmentBuilder } from 'discord.js';
 import {
   joinVoiceChannel, createAudioPlayer, createAudioResource, StreamType,
   VoiceConnectionStatus, AudioPlayerStatus, EndBehaviorType, entersState,
@@ -303,8 +303,9 @@ export class VoiceHost {
         GatewayIntentBits.GuildMessages,
         GatewayIntentBits.GuildVoiceStates,
         GatewayIntentBits.MessageContent,
+        GatewayIntentBits.DirectMessages,
       ],
-      partials: [Partials.Channel],
+      partials: [Partials.Channel, Partials.Message],
     });
     this.client.once('ready', async () => {
       this.client.user.setPresence({
@@ -341,10 +342,16 @@ export class VoiceHost {
   // (o de Angel) la mete; si todavia no esta en voz, queda invitada y
   // entra en cuanto esa persona entre a un canal.
   async onMessage(message) {
-    if (!message.guild || message.author?.bot) return;
+    if (message.author?.bot) return;
+    const dm = !message.guild;
     const mentioned = Boolean(this.client?.user
       && message.mentions?.users?.has?.(this.client.user.id));
     const isAngel = String(message.author.id) === ANGEL_ID;
+    // Chat instantaneo por gateway: Camila decide identidad/memoria y
+    // si responde; aqui solo se publica su respuesta. Sin polling y
+    // sin depender del token del conector seguro (401 tras el reset).
+    void this.forwardChat(message, { dm, mentioned }).catch(() => {});
+    if (dm) return;
     const cmd = detectVoiceCommand(message.content || '',
       { addressed: mentioned || isAngel });
     if (!cmd) return;
@@ -364,6 +371,40 @@ export class VoiceHost {
         textChannelId: message.channel?.id || '',
       });
     }
+  }
+
+  async forwardChat(message, { dm = false, mentioned = false } = {}) {
+    const named = /\b(camila|cami|camilita|vexa)\b/i.test(norm(message.content || ''));
+    if (dm || mentioned || named) {
+      message.channel?.sendTyping?.().catch(() => {});
+    }
+    const attachments = [...(message.attachments?.values?.() || [])]
+      .slice(0, 4)
+      .map((a) => ({
+        url: a.url, content_type: a.contentType || '', size: a.size || 0,
+        name: a.name || '',
+      }));
+    const reply = await this.askCamila({
+      kind: 'chat',
+      guildId: message.guild?.id || '',
+      channelId: message.channel?.id || '',
+      channelName: message.channel?.name || '',
+      dm, mentionedBot: mentioned,
+      messageId: message.id,
+      content: String(message.content || '').slice(0, 2000),
+      attachments,
+      user: this.userOf(message.member, message.author),
+    }, null, 45_000);
+    if (!reply.text && !reply.audio) return; // ignore: no era para ella
+    const files = reply.audio
+      ? [new AttachmentBuilder(reply.audio, { name: 'camila.ogg' })] : [];
+    await message.reply({
+      content: String(reply.text || '').slice(0, 1900) || undefined,
+      files,
+      allowedMentions: { repliedUser: false },
+    }).catch(() => message.channel?.send({
+      content: String(reply.text || '').slice(0, 1900) || undefined, files,
+    }).catch(() => {}));
   }
 
   textChannelFor(guild, preferredId = '') {
@@ -450,7 +491,8 @@ export class VoiceHost {
       ? { isAngel: userId === ANGEL_ID, isBrandon: Boolean(BRANDON_ID && userId === BRANDON_ID) }
       : await this.identityFor(member);
     const special = ident.isAngel || ident.isBrandon;
-    if (!invited && !special) return;
+    // Entra con cualquiera en su servidor; Camila confirma dormida e
+    // identidad por relay. Suprimida solo si le dijeron que saliera.
     if (!invited && ident.canJoin === false) return; // dormida: no entra
 
     const joinKey = `${guild.id}:${userId}:${newState.channelId}`;
@@ -459,8 +501,8 @@ export class VoiceHost {
     try {
       const textChannel = this.textChannelFor(guild, invite?.textChannelId || '');
       if (session && session.channelId === newState.channelId) {
-        // Ya estaba en llamada y llego Angel/Brandon: lo saluda ahi mismo.
-        if (special) await this.greetArrival(session, member);
+        // Ya estaba en llamada y llego alguien: lo saluda ahi mismo.
+        await this.greetArrival(session, member);
       } else if (session && special && !invited
         && [...(guild.channels.cache.get(session.channelId)?.members?.values() || [])]
           .some((m) => !m.user.bot && (String(m.user.id) === ANGEL_ID
@@ -511,7 +553,7 @@ export class VoiceHost {
       guild, channelId: channel.id, connection, player,
       textChannel, queue: [], busy: false, listening: new Set(), aloneTimer: null,
       greetedAt: new Map([[String(member.user.id), Date.now()]]),
-      generation: 0, speakingUsers: new Set(),
+      generation: 0, generations: new Map(), speakingUsers: new Set(),
     };
     connection.subscribe(player);
     this.sessions.set(guild.id, session);
@@ -562,14 +604,16 @@ export class VoiceHost {
       if (userId === this.client?.user?.id || session.listening.has(userId)) return;
       session.listening.add(userId);
       session.speakingUsers.add(userId);
-      session.generation++; // lo que Camila iba a decir ya quedo viejo
+      // Solo queda vieja la respuesta pendiente de ESTA persona; con
+      // varios en llamada, que hable otro no cancela a los demas.
+      session.generations.set(userId, (session.generations.get(userId) || 0) + 1);
       // Interrupcion inmediata: en cuanto le hablan, se calla.
       try { session.player.stop(true); } catch {}
       const startedAt = Date.now();
       let opusPackets = 0;
       let opusBytes = 0;
       const opusStream = receiver.subscribe(userId, {
-        end: { behavior: EndBehaviorType.AfterSilence, duration: 700 },
+        end: { behavior: EndBehaviorType.AfterSilence, duration: 550 },
       });
       // libopus baja directo a 16 kHz mono: mucho mas claro para Whisper
       // que promediar PCM 48 kHz estereo a mano (eso sonaba tapado).
@@ -590,11 +634,17 @@ export class VoiceHost {
           peak: Number(stats.peak.toFixed(4)), rms: Number(stats.rms.toFixed(4)),
         }));
         if (!stats.clear) return; // silencio/ruido: no inventar turno
-        session.queue = session.queue.filter((item) => item.greetMember);
+        // Cola por persona: su turno nuevo reemplaza solo el suyo
+        // pendiente; los de los demas se quedan y se responden.
+        session.queue = session.queue.filter(
+          (item) => item.greetMember || item.userId !== userId);
         session.queue.push({
           userId, wav: pcm16MonoToWav(pcm), stats,
-          generation: session.generation,
+          generation: session.generations.get(userId) || 0,
         });
+        if (session.queue.length > 8) {
+          session.queue.splice(0, session.queue.length - 8);
+        }
         void this.drain(session);
       };
       opusStream.on('data', (d) => { opusPackets++; opusBytes += d.length; });
@@ -618,6 +668,9 @@ export class VoiceHost {
   async drain(session) {
     if (session.busy) return;
     session.busy = true;
+    // Pipeline multiusuario: mientras Camila reproduce una respuesta,
+    // ya se pide la siguiente al cerebro; nadie espera en fila muda.
+    let playing = Promise.resolve();
     try {
       while (session.queue.length && this.sessions.get(session.guild.id) === session) {
         const item = session.queue.shift();
@@ -632,7 +685,10 @@ export class VoiceHost {
             await this.leave(session.guild.id);
             break;
           }
-          if (reply.audio) await this.play(session, reply.audio);
+          if (reply.audio) {
+            await playing;
+            playing = this.play(session, reply.audio).catch(() => {});
+          }
           continue;
         }
         const { userId, wav, stats, generation } = item;
@@ -647,24 +703,33 @@ export class VoiceHost {
           textChannelId: session.textChannel?.id || '', humans, stats,
           user: this.userOf(member, user),
         }, wav, 35_000);
+        const stale = generation !== (session.generations.get(userId) || 0);
         console.log('Camila voz host respuesta:', JSON.stringify({
           ms: Date.now() - askedAt, action: reply.action || '',
           audioBytes: reply.audio?.length || 0, textChars: reply.text?.length || 0,
-          stale: generation !== session.generation,
+          stale,
         }));
-        if (generation !== session.generation) continue; // ya le hablaron otra vez
-        if (reply.audio) await this.play(session, reply.audio);
+        if (stale) continue; // esta persona ya dijo otra cosa
+        if (reply.audio) {
+          await playing;
+          playing = this.play(session, reply.audio).catch(() => {});
+        }
         if (reply.action === 'leave') {
+          await playing;
           this.suppressedAuto.set(`${session.guild.id}:${userId}`,
             Date.now() + 30 * 60_000);
           await this.leave(session.guild.id);
           break;
         }
       }
+      await playing;
     } catch (e) {
       console.log('llamada error:', e?.message || e);
     } finally {
       session.busy = false;
+      if (session.queue.length && this.sessions.get(session.guild.id) === session) {
+        void this.drain(session);
+      }
     }
   }
 
