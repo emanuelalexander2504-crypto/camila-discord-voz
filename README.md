@@ -1,0 +1,66 @@
+# Camila en llamada de Discord
+
+Esto es solo el oído y la boca de Camila en el canal de voz. La Camila de
+verdad (memoria, modos, voz Kokoro) sigue en la compu de Mole; este host
+gratis entra a la llamada, escucha y reproduce lo que ella responde.
+
+## Montarlo gratis en FadeHost (sin tarjeta, sin renovar)
+
+1. Entra a https://www.fadehost.com/discord-bot-hosting/ y crea tu cuenta
+   (con Discord, GitHub o Google). No pide tarjeta.
+2. En el panel toca **Bots → Host a bot**.
+3. Elige **Discord bot** y luego **Upload your code**.
+4. Sube el ZIP de esta carpeta.
+5. En **Name** escribe:
+
+```text
+Camila Voz
+```
+
+6. En **Discord bot token** pega SOLO el token de Camila, sin escribir
+   `Bot` antes. Es el mismo token que ya pegaste en la caja segura de
+   Mole, pero aquí va sin `Bot `. **No restablezcas el token**: si lo
+   restableces, también se muere el que tiene Mole y hay que pegarlo otra
+   vez en los dos lados.
+7. En **Environment variables** agrega esta, con el valor que te da Mole:
+
+```text
+CAMILA_RELAY_SECRET
+```
+
+8. Toca **Deploy** y espera a que la consola diga:
+
+```text
+Camila voz host listo como Camila#9816.
+Camila voz host: relay conectado con Camila.
+```
+
+9. En Discord métete al canal de voz **General** y en **#general**
+   escribe:
+
+```text
+Camila entra a la llamada
+```
+
+O usa el comando `/camila entrar`. Camila entra, saluda con su voz de
+WhatsApp y te escucha. Para que salga: `/camila salir` o dile en la
+llamada «Camila, salte de la llamada».
+
+## Plan B: Wispbyte (512 MB, sin tarjeta)
+
+Si FadeHost falla: https://wispbyte.com — crea cuenta, servidor gratis
+Node.js, sube estos archivos, pon las mismas dos variables
+(`DISCORD_TOKEN` solo el token y `CAMILA_RELAY_SECRET`) y dale Start.
+Ojo: hay que entrar a su panel una vez cada 14 días o apagan el servidor
+(no lo borran).
+
+## Seguridad, honesto
+
+- El token va SOLO en la variable secreta del host. Nunca en el código,
+  nunca en el chat.
+- Quien opera el host podría en teoría leer el token de su servidor.
+  FadeHost dice guardarlo cifrado y enmascarado, pero es un tercero: si
+  algún día desconfías, restablece el token en Discord y pégalo de nuevo
+  en el host y en la caja segura de Mole (`Bot ` + token ahí).
+- El relay entre el host y Camila va firmado con `CAMILA_RELAY_SECRET`:
+  sin ese secreto nadie puede hacerse pasar por el host ni por Angel.
